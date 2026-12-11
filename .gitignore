@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+db.sqlite3
+staticfiles/
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+celerybeat-schedule*
+*.log
+.DS_Store
+.idea/
+.vscode/
