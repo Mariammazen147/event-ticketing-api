@@ -4,7 +4,7 @@ from django.urls import reverse
 
 from venues.models import Seat
 
-from .factories import SeatFactory, VenueFactory
+from .factories import EventFactory, SeatFactory, VenueFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -62,3 +62,14 @@ def test_seat_position_is_unique():
     seat = SeatFactory(row="A", number=1)
     with pytest.raises(IntegrityError):
         Seat.objects.create(section=seat.section, row="A", number=1)
+
+
+def test_owner_can_delete_unused_venue_but_not_one_with_events(organizer_client, organizer):
+    unused = VenueFactory(organizer=organizer)
+    busy = VenueFactory(organizer=organizer)
+    EventFactory(venue=busy)
+
+    assert organizer_client.delete(reverse("venue-detail", args=[unused.id])).status_code == 204
+    response = organizer_client.delete(reverse("venue-detail", args=[busy.id]))
+    assert response.status_code == 400
+    assert "events" in response.data[0]

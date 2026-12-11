@@ -5,9 +5,10 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from bookings import services
 from events.models import EventPrice
 
-from .factories import EventFactory, EventPriceFactory, SectionFactory, VenueFactory
+from .factories import EventFactory, EventPriceFactory, SeatFactory, SectionFactory, VenueFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -141,3 +142,15 @@ def test_venue_cannot_be_changed_after_creation(organizer_client, organizer):
     organizer_client.patch(url, {"venue": other_venue.id}, format="json")
     event.refresh_from_db()
     assert event.venue_id != other_venue.id
+
+
+def test_event_with_sold_tickets_cannot_be_deleted(organizer_client, organizer, attendee):
+    price = EventPriceFactory(event__venue__organizer=organizer)
+    seat = SeatFactory(section=price.section)
+    empty_event = EventFactory(venue=price.event.venue)
+    services.checkout(services.create_hold(attendee, price.event, [seat.id]), "tok_visa")
+
+    assert organizer_client.delete(reverse("event-detail", args=[empty_event.id])).status_code == 204
+    response = organizer_client.delete(reverse("event-detail", args=[price.event.id]))
+    assert response.status_code == 400
+    assert "unpublish" in response.data[0]
