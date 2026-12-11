@@ -1,5 +1,9 @@
+import string
+
 from django.conf import settings
 from django.db import models
+
+ROW_LABELS = string.ascii_uppercase  # rows are labelled A, B, C, ...
 
 
 class Venue(models.Model):
@@ -16,6 +20,16 @@ class Venue(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.city})"
+
+    def add_section(self, name, rows, seats_per_row):
+        """Create a rectangular section: rows A, B, ... each with seats 1..seats_per_row."""
+        section = Section.objects.create(venue=self, name=name)
+        Seat.objects.bulk_create(
+            Seat(section=section, row=row, number=number)
+            for row in ROW_LABELS[:rows]
+            for number in range(1, seats_per_row + 1)
+        )
+        return section
 
 
 class Section(models.Model):

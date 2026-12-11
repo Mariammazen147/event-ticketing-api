@@ -1,11 +1,7 @@
-import string
-
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import Seat, Section, Venue
-
-ROW_LABELS = string.ascii_uppercase  # rows are labelled A, B, C, ...
+from .models import ROW_LABELS, Section, Venue
 
 
 class SectionLayoutSerializer(serializers.Serializer):
@@ -62,10 +58,5 @@ class VenueSerializer(serializers.ModelSerializer):
         layout = validated_data.pop("layout")
         venue = Venue.objects.create(**validated_data)
         for spec in layout:
-            section = Section.objects.create(venue=venue, name=spec["name"])
-            Seat.objects.bulk_create(
-                Seat(section=section, row=row, number=number)
-                for row in ROW_LABELS[: spec["rows"]]
-                for number in range(1, spec["seats_per_row"] + 1)
-            )
+            venue.add_section(spec["name"], spec["rows"], spec["seats_per_row"])
         return venue

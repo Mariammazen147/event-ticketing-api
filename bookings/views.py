@@ -36,6 +36,8 @@ class HoldViewSet(
     filterset_fields = ["event", "status"]
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):  # schema generation, no user
+            return Hold.objects.none()
         return (
             Hold.objects.filter(user=self.request.user)
             .select_related("event")
@@ -75,6 +77,8 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = OrderSerializer
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):  # schema generation, no user
+            return Order.objects.none()
         return (
             Order.objects.filter(user=self.request.user)
             .select_related("event")
@@ -90,6 +94,8 @@ class TicketViewSet(viewsets.ReadOnlyModelViewSet):
     filterset_fields = ["event"]
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):  # schema generation, no user
+            return Ticket.objects.none()
         user = self.request.user
         return (
             Ticket.objects.filter(Q(order__user=user) | Q(event__organizer=user))
