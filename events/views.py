@@ -42,8 +42,8 @@ class EventViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         try:
             instance.delete()
-        except ProtectedError:
-            raise ValidationError("Tickets were sold for this event; unpublish it instead.")
+        except ProtectedError as err:
+            raise ValidationError("Tickets were sold for this event; unpublish it instead.") from err
 
     @extend_schema(responses=SeatStatusSerializer(many=True))
     @action(detail=True, methods=["get"], pagination_class=None, filter_backends=[])

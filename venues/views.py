@@ -26,5 +26,5 @@ class VenueViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         try:
             instance.delete()
-        except ProtectedError:
-            raise ValidationError("This venue has events and cannot be deleted.")
+        except ProtectedError as err:
+            raise ValidationError("This venue has events and cannot be deleted.") from err

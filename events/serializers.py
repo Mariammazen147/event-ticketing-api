@@ -59,7 +59,9 @@ class EventSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"prices": "Give at least one section price."})
             sections = [p["section"] for p in prices]
             if any(section.venue_id != venue.id for section in sections):
-                raise serializers.ValidationError({"prices": "Every section must belong to the event's venue."})
+                raise serializers.ValidationError(
+                    {"prices": "Every section must belong to the event's venue."}
+                )
             if len(sections) != len(set(sections)):
                 raise serializers.ValidationError({"prices": "Each section can only have one price."})
         return attrs

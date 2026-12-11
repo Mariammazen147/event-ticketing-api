@@ -45,6 +45,9 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
+      - name: Lint
+        run: ruff check .
+
       - name: Django checks
         run: |
           python manage.py check

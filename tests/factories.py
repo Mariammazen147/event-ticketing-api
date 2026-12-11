@@ -2,8 +2,8 @@ from datetime import timedelta
 from decimal import Decimal
 
 import factory
-from django.utils import timezone
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 
 User = get_user_model()
 

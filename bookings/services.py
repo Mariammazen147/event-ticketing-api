@@ -117,7 +117,7 @@ def checkout(hold, payment_token):
             # Check expiry *after* taking the locks. If the hold expired while we
             # waited, someone else may already have held these seats.
             if hold.status != Hold.Status.ACTIVE or hold.is_expired:
-                raise HoldNotActive("This hold has expired or was already used. Please hold the seats again.")
+                raise HoldNotActive("This hold has expired or was already used. Hold the seats again.")
 
             seats = hold.priced_seats()
             total = sum(seat.price for seat in seats)
@@ -138,9 +138,9 @@ def checkout(hold, payment_token):
 
             # Only queue the email once the order is really saved.
             transaction.on_commit(lambda: send_order_confirmation.delay(order.id))
-    except IntegrityError:
+    except IntegrityError as err:
         # The unique (event, seat) constraint on Ticket fired: the seat was sold.
-        raise SeatsUnavailable([seat.id for seat in hold.seats.all()])
+        raise SeatsUnavailable([seat.id for seat in hold.seats.all()]) from err
     return order
 
 
