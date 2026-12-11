@@ -22,3 +22,29 @@ class UserFactory(factory.django.DjangoModelFactory):
 
 class OrganizerFactory(UserFactory):
     role = User.Role.ORGANIZER
+
+
+class VenueFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "venues.Venue"
+
+    organizer = factory.SubFactory(OrganizerFactory)
+    name = factory.Sequence(lambda n: f"Hall {n}")
+    city = "Cairo"
+
+
+class SectionFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "venues.Section"
+
+    venue = factory.SubFactory(VenueFactory)
+    name = factory.Sequence(lambda n: f"Section {n}")
+
+
+class SeatFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = "venues.Seat"
+
+    section = factory.SubFactory(SectionFactory)
+    row = "A"
+    number = factory.Sequence(lambda n: n + 1)
