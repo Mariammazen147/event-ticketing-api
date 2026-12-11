@@ -2,6 +2,10 @@
 DJANGO_SETTINGS_MODULE = "config.settings"
 testpaths = ["tests"]
 addopts = "-q"
+filterwarnings = [
+    # WhiteNoise warns when collectstatic has not been run (it is run in Docker).
+    "ignore:No directory at:UserWarning",
+]
 
 [tool.coverage.run]
 source = ["accounts", "venues", "events", "bookings", "config"]
