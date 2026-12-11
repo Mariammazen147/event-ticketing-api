@@ -1,0 +1,54 @@
+x-app: &app
+  build: .
+  environment:
+    SECRET_KEY: ${SECRET_KEY:-docker-dev-secret-key-change-me-0123456789abcdef}
+    DEBUG: ${DEBUG:-true}
+    ALLOWED_HOSTS: localhost,127.0.0.1,web
+    DATABASE_URL: postgres://ticketing:ticketing@db:5432/ticketing
+    CELERY_BROKER_URL: redis://redis:6379/0
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ticketing
+      POSTGRES_PASSWORD: ticketing
+      POSTGRES_DB: ticketing
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ticketing"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  web:
+    <<: *app
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py seed_demo &&
+             gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2"
+    ports:
+      - "8000:8000"
+
+  worker:
+    <<: *app
+    command: celery -A config worker --loglevel=info --concurrency=2
+
+  beat:
+    <<: *app
+    command: celery -A config beat --loglevel=info --schedule=/tmp/celerybeat-schedule
+
+volumes:
+  pgdata:
