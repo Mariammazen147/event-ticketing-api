@@ -1,12 +1,19 @@
-from drf_spectacular.utils import extend_schema
+import io
+
+import qrcode
+from django.db.models import Q
+from django.http import HttpResponse
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import mixins, status, viewsets
+from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from accounts.permissions import IsAttendee
 
 from . import services
-from .models import Hold
-from .serializers import HoldSerializer
+from .models import Hold, Order, Ticket
+from .serializers import CheckoutSerializer, HoldSerializer, OrderSerializer, TicketSerializer
 
 
 class HoldViewSet(
@@ -43,3 +50,51 @@ class HoldViewSet(
     def destroy(self, request, *args, **kwargs):
         services.release_hold(self.get_object())
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(request=CheckoutSerializer, responses={201: OrderSerializer})
+    @action(detail=True, methods=["post"])
+    def checkout(self, request, pk=None):
+        """Pay for the held seats (simulated) and receive tickets."""
+        serializer = CheckoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        order = services.checkout(self.get_object(), serializer.validated_data["payment_token"])
+        order = Order.objects.prefetch_related("tickets__seat__section").get(pk=order.pk)
+        data = OrderSerializer(order, context=self.get_serializer_context()).data
+        return Response(data, status=status.HTTP_201_CREATED)
+
+
+class OrderViewSet(viewsets.ReadOnlyModelViewSet):
+    """The logged-in user's orders."""
+
+    serializer_class = OrderSerializer
+
+    def get_queryset(self):
+        return (
+            Order.objects.filter(user=self.request.user)
+            .select_related("event")
+            .prefetch_related("tickets__seat__section", "tickets__event")
+        )
+
+
+class TicketViewSet(viewsets.ReadOnlyModelViewSet):
+    """Tickets the user bought, plus (for organizers) tickets to their events."""
+
+    serializer_class = TicketSerializer
+    lookup_field = "code"
+    filterset_fields = ["event"]
+
+    def get_queryset(self):
+        user = self.request.user
+        return (
+            Ticket.objects.filter(Q(order__user=user) | Q(event__organizer=user))
+            .select_related("event", "seat__section")
+        )
+
+    @extend_schema(responses={(200, "image/png"): OpenApiResponse(OpenApiTypes.BINARY)})
+    @action(detail=True, methods=["get"])
+    def qr(self, request, code=None):
+        """PNG QR code that encodes the ticket code, for scanning at the door."""
+        ticket = self.get_object()
+        buffer = io.BytesIO()
+        qrcode.make(ticket.code).save(buffer, format="PNG")
+        return HttpResponse(buffer.getvalue(), content_type="image/png")

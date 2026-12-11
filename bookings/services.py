@@ -1,4 +1,4 @@
-"""Booking rules: holding seats and releasing holds.
+"""Booking rules: holding seats, releasing holds and checkout.
 
 Every write that can change whether a seat is free runs inside
 transaction.atomic() and first locks the Seat rows involved with
@@ -10,33 +10,46 @@ stops two people from holding or buying the same seat.
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from venues.models import Seat
 
+from . import payments
 from .exceptions import HoldNotActive, SeatsUnavailable
-from .models import Hold
+from .models import Hold, Order, Ticket
+from .tasks import send_order_confirmation
+
+
+def held_seat_ids(event):
+    """IDs of seats reserved by an unexpired hold for this event."""
+    seats = Seat.objects.filter(holds__in=Hold.objects.active().filter(event=event))
+    return set(seats.values_list("id", flat=True))
+
+
+def sold_seat_ids(event):
+    return set(Ticket.objects.filter(event=event).values_list("seat_id", flat=True))
 
 
 def taken_seat_ids(event, seat_ids=None):
-    """IDs of seats that are held (by an unexpired hold) for this event."""
-    seats = Seat.objects.filter(holds__in=Hold.objects.active().filter(event=event))
-    if seat_ids is not None:
-        seats = seats.filter(id__in=seat_ids)
-    return set(seats.values_list("id", flat=True))
+    """IDs of seats that are held or sold for this event."""
+    taken = held_seat_ids(event) | sold_seat_ids(event)
+    return taken if seat_ids is None else taken & set(seat_ids)
 
 
 def seat_map(event):
     """Every seat at the event's venue with its price and current status."""
     prices = {p.section_id: p.price for p in event.prices.all()}
-    held = taken_seat_ids(event)
+    held = held_seat_ids(event)
+    sold = sold_seat_ids(event)
     seats = Seat.objects.filter(section__venue_id=event.venue_id).select_related("section")
 
     def status_of(seat):
         if seat.section_id not in prices:
             return "not_for_sale"
+        if seat.id in sold:
+            return "sold"
         if seat.id in held:
             return "held"
         return "available"
@@ -91,6 +104,44 @@ def create_hold(user, event, seat_ids):
         )
         hold.seats.set(seats)
     return hold
+
+
+def checkout(hold, payment_token):
+    """Pay for an active hold and turn it into an Order with one Ticket per seat."""
+    try:
+        with transaction.atomic():
+            hold = Hold.objects.select_for_update().get(pk=hold.pk)
+            # Lock the seats too, in the same order create_hold() uses.
+            list(Seat.objects.select_for_update(of=("self",)).filter(holds=hold).order_by("id"))
+
+            # Check expiry *after* taking the locks. If the hold expired while we
+            # waited, someone else may already have held these seats.
+            if hold.status != Hold.Status.ACTIVE or hold.is_expired:
+                raise HoldNotActive("This hold has expired or was already used. Please hold the seats again.")
+
+            seats = hold.priced_seats()
+            total = sum(seat.price for seat in seats)
+            payment_reference = payments.charge(total, payment_token)
+
+            order = Order.objects.create(
+                user=hold.user,
+                event=hold.event,
+                hold=hold,
+                total=total,
+                payment_reference=payment_reference,
+            )
+            Ticket.objects.bulk_create(
+                Ticket(order=order, event=hold.event, seat=seat, price=seat.price) for seat in seats
+            )
+            hold.status = Hold.Status.CONVERTED
+            hold.save(update_fields=["status"])
+
+            # Only queue the email once the order is really saved.
+            transaction.on_commit(lambda: send_order_confirmation.delay(order.id))
+    except IntegrityError:
+        # The unique (event, seat) constraint on Ticket fired: the seat was sold.
+        raise SeatsUnavailable([seat.id for seat in hold.seats.all()])
+    return order
 
 
 def release_hold(hold):

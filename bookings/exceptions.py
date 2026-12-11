@@ -18,3 +18,9 @@ class HoldNotActive(APIException):
     status_code = status.HTTP_409_CONFLICT
     default_detail = "This hold is no longer active."
     default_code = "hold_not_active"
+
+
+class PaymentDeclined(APIException):
+    status_code = status.HTTP_402_PAYMENT_REQUIRED
+    default_detail = "The payment was declined. Your seats are still held."
+    default_code = "payment_declined"
