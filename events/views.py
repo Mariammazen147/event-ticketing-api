@@ -1,8 +1,13 @@
 from django.db.models import Min, ProtectedError, Q
+from drf_spectacular.utils import extend_schema
 from rest_framework import viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
 
 from accounts.permissions import IsOwnerOrganizerOrReadOnly
+from bookings import services as booking_services
+from bookings.serializers import SeatStatusSerializer
 
 from .filters import EventFilter
 from .models import Event
@@ -39,3 +44,10 @@ class EventViewSet(viewsets.ModelViewSet):
             instance.delete()
         except ProtectedError:
             raise ValidationError("Tickets were sold for this event; unpublish it instead.")
+
+    @extend_schema(responses=SeatStatusSerializer(many=True))
+    @action(detail=True, methods=["get"], pagination_class=None, filter_backends=[])
+    def seats(self, request, pk=None):
+        """Seat map for this event: every seat with its price and live status."""
+        event = self.get_object()
+        return Response(SeatStatusSerializer(booking_services.seat_map(event), many=True).data)

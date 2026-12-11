@@ -1,9 +1,12 @@
+from decimal import Decimal
+
 import pytest
 from rest_framework.test import APIClient
 
 from config.celery import app as celery_app
+from venues.models import Seat
 
-from .factories import OrganizerFactory, UserFactory
+from .factories import EventPriceFactory, OrganizerFactory, SeatFactory, UserFactory
 
 
 @pytest.fixture(autouse=True)
@@ -41,3 +44,17 @@ def attendee_client(attendee):
     client = APIClient()
     client.force_authenticate(attendee)
     return client
+
+
+@pytest.fixture
+def priced_event(db):
+    """A published event with one priced section of 5 seats (A-1 .. A-5)."""
+    price = EventPriceFactory(price=Decimal("100.00"))
+    for number in range(1, 6):
+        SeatFactory(section=price.section, row="A", number=number)
+    return price.event
+
+
+@pytest.fixture
+def seats(priced_event):
+    return list(Seat.objects.filter(section__venue=priced_event.venue).order_by("number"))
