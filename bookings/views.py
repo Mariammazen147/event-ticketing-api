@@ -9,11 +9,17 @@ from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from accounts.permissions import IsAttendee
+from accounts.permissions import IsAttendee, IsOrganizer
 
 from . import services
 from .models import Hold, Order, Ticket
-from .serializers import CheckoutSerializer, HoldSerializer, OrderSerializer, TicketSerializer
+from .serializers import (
+    CheckInSerializer,
+    CheckoutSerializer,
+    HoldSerializer,
+    OrderSerializer,
+    TicketSerializer,
+)
 
 
 class HoldViewSet(
@@ -98,3 +104,12 @@ class TicketViewSet(viewsets.ReadOnlyModelViewSet):
         buffer = io.BytesIO()
         qrcode.make(ticket.code).save(buffer, format="PNG")
         return HttpResponse(buffer.getvalue(), content_type="image/png")
+
+    @extend_schema(request=CheckInSerializer, responses={200: TicketSerializer})
+    @action(detail=False, methods=["post"], url_path="check-in", permission_classes=[IsOrganizer])
+    def check_in(self, request):
+        """Organizer scans a ticket at the door. A second scan of the same code is rejected."""
+        serializer = CheckInSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        ticket = services.check_in(serializer.validated_data["code"], request.user)
+        return Response(self.get_serializer(ticket).data)

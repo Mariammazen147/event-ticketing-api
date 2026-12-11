@@ -1,4 +1,4 @@
-"""Booking rules: holding seats, releasing holds and checkout.
+"""Booking rules: holding seats, releasing holds, checkout and check-in.
 
 Every write that can change whether a seat is free runs inside
 transaction.atomic() and first locks the Seat rows involved with
@@ -12,12 +12,12 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from venues.models import Seat
 
 from . import payments
-from .exceptions import HoldNotActive, SeatsUnavailable
+from .exceptions import AlreadyCheckedIn, HoldNotActive, SeatsUnavailable
 from .models import Hold, Order, Ticket
 from .tasks import send_order_confirmation
 
@@ -159,3 +159,26 @@ def release_expired_holds():
     return Hold.objects.filter(
         status=Hold.Status.ACTIVE, expires_at__lte=timezone.now()
     ).update(status=Hold.Status.EXPIRED)
+
+
+def check_in(code, organizer):
+    """Validate a scanned ticket code at the door. Each ticket works only once."""
+    with transaction.atomic():
+        # Lock the ticket row so two scanners at two doors cannot both accept it.
+        ticket = (
+            Ticket.objects.select_for_update(of=("self",))
+            .select_related("event", "seat__section")
+            .filter(code=code.strip().upper())
+            .first()
+        )
+        if ticket is None:
+            raise NotFound("Unknown ticket code.")
+        if ticket.event.organizer_id != organizer.id:
+            raise PermissionDenied("This ticket is for an event you do not organize.")
+        if ticket.checked_in_at is not None:
+            raise AlreadyCheckedIn(ticket.checked_in_at)
+
+        ticket.checked_in_at = timezone.now()
+        ticket.checked_in_by = organizer
+        ticket.save(update_fields=["checked_in_at", "checked_in_by"])
+    return ticket

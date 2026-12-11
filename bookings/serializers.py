@@ -77,3 +77,7 @@ class OrderSerializer(serializers.ModelSerializer):
         model = Order
         fields = ("id", "event", "event_title", "total", "payment_reference", "created_at", "tickets")
         read_only_fields = fields
+
+
+class CheckInSerializer(serializers.Serializer):
+    code = serializers.CharField(help_text="The ticket code read from the QR code.")

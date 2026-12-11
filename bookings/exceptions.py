@@ -24,3 +24,11 @@ class PaymentDeclined(APIException):
     status_code = status.HTTP_402_PAYMENT_REQUIRED
     default_detail = "The payment was declined. Your seats are still held."
     default_code = "payment_declined"
+
+
+class AlreadyCheckedIn(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "already_checked_in"
+
+    def __init__(self, checked_in_at):
+        super().__init__(f"Ticket was already checked in at {checked_in_at:%Y-%m-%d %H:%M:%S} UTC.")
